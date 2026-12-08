@@ -21,7 +21,10 @@ type Client struct {
 }
 
 func NewClient(logger *slog.Logger, host string, retryDelay time.Duration) (*Client, error) {
-	c := http.DefaultClient
+	// The agent is only reachable in-cluster, so an HTTP_PROXY meant for egress must not apply here.
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil
+	c := &http.Client{Transport: transport}
 	client := &Client{client: c, host: host, logger: logger, retryDelay: retryDelay}
 
 	if err := client.validateHost(); err != nil {
