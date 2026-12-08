@@ -35,7 +35,10 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 )
 
-const defaultRequeueAfter = 12 * time.Hour
+const (
+	defaultRequeueAfter = 12 * time.Hour
+	imageScanTimeout    = time.Hour
+)
 
 var excludedRegistries = []string{
 	"013241004608.dkr.ecr",
@@ -262,8 +265,11 @@ func (r *Watcher) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result,
 }
 
 func (r *Watcher) generateImageSBOM(ctx context.Context, status models.ImageStatus, cfg sbom.ImageSBOMConfig) ([]byte, error) {
-	scanCtx, stop := r.OperatorService.KeepImageReservation(ctx, status)
+	reservationCtx, stop := r.OperatorService.KeepImageReservation(ctx, status)
 	defer stop()
+	// Time out the scan without stopping renewals until generation and cleanup return.
+	scanCtx, cancel := context.WithTimeout(reservationCtx, imageScanTimeout)
+	defer cancel()
 	encoded, err := sbom.GenerateImageSBOM(scanCtx, r.Logger, 0, cfg)
 	if cause := context.Cause(scanCtx); cause != nil {
 		return nil, cause
