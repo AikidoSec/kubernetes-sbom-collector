@@ -273,7 +273,7 @@ func (r *Watcher) generateImageSBOM(ctx context.Context, status models.ImageStat
 	defer cancel()
 	encoded, err := sbom.GenerateImageSBOM(scanCtx, r.Logger, 0, cfg)
 	if cause := context.Cause(scanCtx); cause != nil {
-		return nil, cause
+		return nil, errors.Join(cause, err)
 	}
 	return encoded, err
 }
