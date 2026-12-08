@@ -218,6 +218,7 @@ func (r *Watcher) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result,
 		}
 		imageEncodedSBOM, err := r.generateImageSBOM(ctx, imageStatus, sbomImageCfg)
 		if errors.Is(err, agent.ErrImageReservationLost) {
+			r.Logger.LogWarning(err, "image scan stopped after losing reservation", "pod", pod.Name, "namespace", pod.Namespace, "image", img.Name(), "digest", img.Digest, "tag", img.Tag, "architecture", podArchitecture)
 			imagesReservedByOtherCollectors++
 			continue
 		}

@@ -24,7 +24,11 @@ func (s *Service) KeepImageReservation(ctx context.Context, status models.ImageS
 		return ctx, func() {}
 	}
 	return keepImageReservation(ctx, func(ctx context.Context) error {
-		return s.agentClient.RenewImageReservation(ctx, status)
+		err := s.agentClient.RenewImageReservation(ctx, status)
+		if err != nil && !errors.Is(err, agent.ErrImageReservationLost) && !errors.Is(err, context.Canceled) {
+			s.logger.LogWarning(err, "error renewing image reservation, will retry", "image", status.Image, "digest", status.Digest, "architecture", status.Architecture)
+		}
+		return err
 	})
 }
 
