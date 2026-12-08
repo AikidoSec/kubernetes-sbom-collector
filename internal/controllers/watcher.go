@@ -2,10 +2,12 @@ package controllers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
+	"aikidoSec.kubernetes-sbom-collector/internal/clients/agent"
 	"aikidoSec.kubernetes-sbom-collector/internal/podcache"
 	"aikidoSec.kubernetes-sbom-collector/internal/service"
 	"aikidoSec.kubernetes-sbom-collector/pkg/image"
@@ -23,7 +25,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/authn/k8schain"
 	"github.com/google/uuid"
 	v1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -82,7 +84,7 @@ type Watcher struct {
 func (r *Watcher) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var pod v1.Pod
 	switch err := r.Get(ctx, req.NamespacedName, &pod); {
-	case errors.IsNotFound(err):
+	case k8serrors.IsNotFound(err):
 		r.Logger.LogDebug("skipping deleted pod", "pod", req.Name, "namespace", req.Namespace)
 		return ctrl.Result{}, nil
 	case err != nil:
@@ -178,6 +180,11 @@ func (r *Watcher) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result,
 			continue
 		}
 
+		// Renew using the exact key acquired above, before containerd or mirror resolution changes the image reference.
+		imageStatus.Image = img.ShorthandName()
+		imageStatus.Digest = img.Digest
+		imageStatus.Architecture = podArchitecture
+
 		// Resolve the image from the node's containerd only for images we are about to scan.
 		img = r.ImageResolver.ResolveContainerdImage(ctx, img)
 
@@ -206,7 +213,11 @@ func (r *Watcher) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result,
 			Keychain:             keychain,
 			NodeInfo:             r.NodeInfo,
 		}
-		imageEncodedSBOM, err := sbom.GenerateImageSBOM(ctx, r.Logger, 0, sbomImageCfg)
+		imageEncodedSBOM, err := r.generateImageSBOM(ctx, imageStatus, sbomImageCfg)
+		if errors.Is(err, agent.ErrImageReservationLost) {
+			imagesReservedByOtherCollectors++
+			continue
+		}
 		if err != nil {
 			if strings.Contains(err.Error(), "UNAUTHORIZED") {
 				r.Logger.ReportError(ctx, err, "unauthorized to pull image", "sbomWatcherError", "pod", pod.Name, "namespace", pod.Namespace, "image", img.Name(), "digest", img.Digest, "tag", img.Tag)
@@ -250,6 +261,16 @@ func (r *Watcher) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result,
 	return ctrl.Result{RequeueAfter: defaultRequeueAfter}, nil
 }
 
+func (r *Watcher) generateImageSBOM(ctx context.Context, status models.ImageStatus, cfg sbom.ImageSBOMConfig) ([]byte, error) {
+	scanCtx, stop := r.OperatorService.KeepImageReservation(ctx, status)
+	defer stop()
+	encoded, err := sbom.GenerateImageSBOM(scanCtx, r.Logger, 0, cfg)
+	if cause := context.Cause(scanCtx); cause != nil {
+		return nil, cause
+	}
+	return encoded, err
+}
+
 // SetupWithManager sets up the controller with the Manager.
 func (r *Watcher) SetupWithManager(mgr ctrl.Manager, opts controller.Options, predicate predicate.Predicate) error {
 	// Watch typed Pods so events come from the same informer that Reconcile reads from. An unstructured watch adds a
@@ -274,7 +295,7 @@ func (r *Watcher) getPodNodePlatform(ctx context.Context, pod v1.Pod) *stereosco
 	node, err := r.KubernetesClientSet.CoreV1().Nodes().Get(ctx, pod.Spec.NodeName, metav1.GetOptions{})
 	if err != nil {
 		// Missing RBAC permissions error.
-		if errors.IsForbidden(err) {
+		if k8serrors.IsForbidden(err) {
 			r.Logger.LogDebug("not allowed to get pod node, using the default image platform", "pod", pod.Name, "namespace", pod.Namespace, "node", pod.Spec.NodeName)
 			// Cache the empty result so we don't keep calling the API for every image.
 			r.nodePlatforms.Add(pod.Spec.NodeName, nil)

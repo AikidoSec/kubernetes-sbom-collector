@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 
 	"aikidoSec.kubernetes-sbom-collector/pkg/models"
 )
+
+var ErrImageReservationLost = errors.New("image reservation is no longer held")
 
 type Client struct {
 	client     *http.Client
@@ -174,4 +177,34 @@ func (c *Client) SetImageStatus(ctx context.Context, status models.ImageStatus) 
 	}
 
 	return nil
+}
+
+func (c *Client) RenewImageReservation(ctx context.Context, status models.ImageStatus) error {
+	payload, err := json.Marshal(status)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.host+"/sbom-collector/image-reservation/renew", bytes.NewReader(payload))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := c.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err := res.Body.Close(); err != nil {
+			c.logger.Warn("error closing response body", "error", err)
+		}
+	}()
+
+	switch res.StatusCode {
+	case http.StatusNoContent:
+		return nil
+	case http.StatusConflict:
+		return ErrImageReservationLost
+	default:
+		return fmt.Errorf("unexpected status renewing image reservation: %s", res.Status)
+	}
 }

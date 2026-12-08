@@ -98,7 +98,13 @@ func GenerateImageSBOMForConfigs(ctx context.Context, log *logger.Logger, retry 
 				return nil, fmt.Errorf("error getting image source: %w", err)
 			}
 			// Exponential backoff retry for rate limiting errors.
-			time.Sleep(time.Duration(retry+1) * 5 * time.Second)
+			timer := time.NewTimer(time.Duration(retry+1) * 5 * time.Second)
+			defer timer.Stop()
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
 			return GenerateImageSBOMForConfigs(ctx, log, retry+1, imageCfg, createSBOMConfig, sourceConfig)
 		}
 
