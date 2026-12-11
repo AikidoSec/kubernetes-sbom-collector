@@ -7,4 +7,5 @@ type ImageStatus struct {
 	IsProcessed      bool   `json:"isProcessed"`
 	MirrorRepository string `json:"mirrorRepository"`
 	IsReserved       bool   `json:"isReserved"`
+	ReservationToken string `json:"reservationToken,omitempty"`
 }
