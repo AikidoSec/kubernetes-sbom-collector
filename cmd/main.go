@@ -22,6 +22,7 @@ import (
 	"aikidoSec.kubernetes-sbom-collector/pkg/imageresolver"
 	"aikidoSec.kubernetes-sbom-collector/pkg/logger"
 	"aikidoSec.kubernetes-sbom-collector/pkg/models"
+	"aikidoSec.kubernetes-sbom-collector/pkg/sbom"
 	containerdClientV2 "github.com/containerd/containerd/v2/client"
 	containerdDefaults "github.com/containerd/containerd/v2/defaults"
 
@@ -138,7 +139,7 @@ func main() {
 
 	envConfig, err := config.ParseEnvironmentConfig()
 	if err != nil {
-		l.Error("error parsing EXCLUDED_IMAGE_NAMES", "error", err)
+		l.Error("error parsing environment config", "error", err)
 		os.Exit(1)
 	}
 
@@ -390,6 +391,7 @@ func main() {
 	}
 
 	imageResolver := imageresolver.NewImageResolver(operatorLogger, containerdClient, nodeInfo)
+	mirrorResolver := sbom.NewMirrorResolver(envConfig.RegistryMirrors)
 
 	// Create and register the watcher that listens for Pod events
 	if err = (&controllers.Watcher{
@@ -407,6 +409,7 @@ func main() {
 		ExcludedImageNames:                 excludedImageNames,
 		ImageResolver:                      imageResolver,
 		NodeInfo:                           nodeInfo,
+		MirrorResolver:                     mirrorResolver,
 	}).SetupWithManager(mgr, watcherOptions, predicates.NewPodPredicate(nsFilter, nodeName, runAsDaemonSet)); err != nil {
 		operatorLogger.ReportError(ctx, err, "error creating watcher", "agentSetupError")
 		os.Exit(1)
@@ -420,7 +423,7 @@ func main() {
 		operatorLogger.ReportError(ctx, err, "error adding readyz check", "agentSetupError")
 		os.Exit(1)
 	}
-	l.Info("SBOM collector operator started successfully", "excluded_namespaces", operatorConfig.ExcludedNamespaces, "included_namespaces", operatorConfig.IncludedNamespaces, "excluded_image_names", envConfig.ExcludedImageNames)
+	l.Info("SBOM collector operator started successfully", "excluded_namespaces", operatorConfig.ExcludedNamespaces, "included_namespaces", operatorConfig.IncludedNamespaces, "excluded_image_names", envConfig.ExcludedImageNames, "registry_mirrors", envConfig.RegistryMirrors)
 
 	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
 		operatorLogger.ReportError(ctx, err, "error starting manager", "agentSetupError")

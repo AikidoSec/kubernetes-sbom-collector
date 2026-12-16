@@ -76,6 +76,7 @@ type Watcher struct {
 	ExcludedImageNames                 imagefilter.NamePatterns
 	ImageResolver                      *imageresolver.Resolver
 	NodeInfo                           models.NodeInfo
+	MirrorResolver                     *sbom.MirrorResolver
 	nodePlatforms                      nodePlatformCache
 }
 
@@ -206,7 +207,7 @@ func (r *Watcher) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result,
 			Keychain:             keychain,
 			NodeInfo:             r.NodeInfo,
 		}
-		imageEncodedSBOM, err := sbom.GenerateImageSBOM(ctx, r.Logger, 0, sbomImageCfg)
+		imageEncodedSBOM, err := sbom.GenerateImageSBOM(ctx, r.Logger, 0, sbomImageCfg, r.MirrorResolver)
 		if err != nil {
 			if strings.Contains(err.Error(), "UNAUTHORIZED") {
 				r.Logger.ReportError(ctx, err, "unauthorized to pull image", "sbomWatcherError", "pod", pod.Name, "namespace", pod.Namespace, "image", img.Name(), "digest", img.Digest, "tag", img.Tag)
