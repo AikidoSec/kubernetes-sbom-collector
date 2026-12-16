@@ -33,8 +33,11 @@ func (r *MirrorResolver) sourceConfigs(imageCfg ImageSBOMConfig, cfg syft.GetSou
 		return []sourceAttempt{{imageCfg, &cfg}}
 	}
 
+	cfgSources := slices.Clone(cfg.Sources)
+
 	var configs []sourceAttempt
-	localSources := slices.DeleteFunc(slices.Clone(cfg.Sources), func(s string) bool { return s == registrySource })
+	// Make sure the local source is the first one attempted
+	localSources := slices.DeleteFunc(cfgSources, func(s string) bool { return s == registrySource })
 	if len(localSources) > 0 {
 		localCfg := cfg
 		localCfg.SourceProviderConfig = new(*cfg.SourceProviderConfig)
