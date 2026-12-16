@@ -2,6 +2,7 @@ package sbom
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,7 +40,7 @@ type ImageSBOMConfig struct {
 	NodeInfo             models.NodeInfo
 }
 
-func GenerateImageSBOM(ctx context.Context, log *logger.Logger, retry int, imageCfg ImageSBOMConfig) (encodedSBOM []byte, err error) {
+func GenerateImageSBOM(ctx context.Context, log *logger.Logger, retry int, imageCfg ImageSBOMConfig, resolver *MirrorResolver) (_ []byte, err error) {
 	defer func() {
 		if cleanupErr := cleanupDirectories(tempDirectories); cleanupErr != nil {
 			err = multierror.Append(err, cleanupErr)
@@ -78,7 +79,19 @@ func GenerateImageSBOM(ctx context.Context, log *logger.Logger, retry int, image
 		sourceConfig = sourceConfig.WithPlatform(platform)
 	}
 
-	return GenerateImageSBOMForConfigs(ctx, log, retry, imageCfg, createSBOMConfig, sourceConfig)
+	var errs []error
+	for _, attempt := range resolver.sourceConfigs(imageCfg, *sourceConfig) {
+		log.LogDebug("Attempting to generate image SBOM", "workload_image", imageCfg.Image.ImageNameReference, "source_image", attempt.imageConfig.Image.ImageNameReference, "sources", attempt.sourceConfig.Sources)
+
+		encodedSBOM, err := GenerateImageSBOMForConfigs(ctx, log, retry, attempt.imageConfig, createSBOMConfig, attempt.sourceConfig)
+		if err == nil {
+			return encodedSBOM, nil
+		}
+
+		errs = append(errs, fmt.Errorf("%s via %v: %w", attempt.imageConfig.Image.ImageNameReference, attempt.sourceConfig.Sources, err))
+	}
+
+	return nil, errors.Join(errs...)
 }
 
 func GenerateImageSBOMForConfigs(ctx context.Context, log *logger.Logger, retry int, imageCfg ImageSBOMConfig, createSBOMConfig *syft.CreateSBOMConfig, sourceConfig *syft.GetSourceConfig) (encodedSBOM []byte, err error) {
@@ -120,6 +133,12 @@ func GenerateImageSBOMForConfigs(ctx context.Context, log *logger.Logger, retry 
 
 		return nil, fmt.Errorf("error getting image source: %w", err)
 	}
+
+	defer func() {
+		if err := src.Close(); err != nil {
+			log.LogWarning(err, "error closing SBOM image source")
+		}
+	}()
 
 	sbom, err := syft.CreateSBOM(ctx, src, createSBOMConfig)
 	if err != nil {

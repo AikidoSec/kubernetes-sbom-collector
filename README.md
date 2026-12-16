@@ -27,13 +27,15 @@ The collector operates as a sidecar component of the [kubernetes agent](https://
 
 ## Image Source Resolution
 
-By default, the collector runs as a DaemonSet, watching for Pods that run in the same node. It uses a multi-source approach to access container images:
+By default, the collector runs as a DaemonSet and watches Pods on the same node. When a mirror rule matches and the `registry` source is enabled,
+it tries these sources in order:
 
-1. **Node-local registry**: First attempts to access images from the local container runtime (Docker/containerd)
-2. **Remote registry**: Falls back to pulling from the remote registry if local access fails
-3. **Rate limiting**: Implements exponential backoff retry logic for registry rate limits
+1. **Local sources**: Try the configured non-registry sources, if any. Docker and containerd can pull images on a cache miss.
+2. **Registry mirror**: Try the mirror selected by the first matching rule.
+3. **Upstream registry**: Try the original lookup reference.
 
-This approach minimizes network traffic and improves performance by preferring local image access.
+Each attempt runs SBOM generation with its own rate-limit and platform retries. If an attempt fails, the collector moves to the next source.
+If no rule matches or the `registry` source is disabled, the collector uses the original source list.
 
 ## Pod Filtering
 
@@ -109,8 +111,15 @@ Optional settings:
 export SECRETS_ACCESS_ENABLED="true"
 export SUPPRESS_ERROR_LOGS="false"
 export EXCLUDED_IMAGE_NAMES='["docker.io/library/*"]'
+export REGISTRY_MIRRORS='[{"source":"^docker\\.io/","endpointHost":"mirror.example.com"}]'
 export SYFT_CREATE_SBOM_CONFIG_PATH="/path/to/create-sbom-config.yaml"
 ```
+
+The `source` regex matches the normalized `registry/repository`, without the tag or digest.
+Set `endpointHost` to the mirror host, with a port if needed.
+
+For example, `{"source":"^quay\\.io/team/app$","endpointHost":"mirror.example.com"}` matches only `quay.io/team/app`.
+It rewrites `quay.io/team/app:1.2.3` to `mirror.example.com/team/app:1.2.3`, changing only the host.
 
 ## Local Deployment with Minikube
 
