@@ -71,6 +71,10 @@ func parseRegistryMirrorsFromEnv() ([]models.RegistryMirror, error) {
 			return nil, fmt.Errorf("error parsing mirror source: %w", err)
 		}
 
+		if mirror.EndpointHost == "" {
+			return nil, fmt.Errorf("mirror endpoint is empty")
+		}
+
 		registryMirrors[i] = models.RegistryMirror{
 			Source:       source,
 			EndpointHost: mirror.EndpointHost,
