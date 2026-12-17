@@ -19,6 +19,7 @@ type EnvironmentConfig struct {
 type registryMirrorInput struct {
 	Source       string `json:"source"`
 	EndpointHost string `json:"endpointHost"`
+	Insecure     bool   `json:"insecure"`
 }
 
 func ParseEnvironmentConfig() (EnvironmentConfig, error) {
@@ -78,6 +79,7 @@ func parseRegistryMirrorsFromEnv() ([]models.RegistryMirror, error) {
 		registryMirrors[i] = models.RegistryMirror{
 			Source:       source,
 			EndpointHost: endpointHost,
+			Insecure:     mirror.Insecure,
 		}
 	}
 

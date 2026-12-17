@@ -57,7 +57,7 @@ func TestMirrorReference(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			gotRef, gotOK := resolver.mirrorReference(tt.image)
+			gotRef, _, gotOK := resolver.mirrorReference(tt.image)
 			if gotOK != tt.wantOK || gotRef != tt.wantRef {
 				t.Errorf("mirrorReference(%q) = %q, %v; want %q, %v", tt.image, gotRef, gotOK, tt.wantRef, tt.wantOK)
 			}
@@ -70,12 +70,13 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 	imageRef := "registry.example.com/main/app@" + digest
 	resolver := NewMirrorResolver([]models.RegistryMirror{
 		{Source: regexp.MustCompile(`^registry\.example\.com/main/`), EndpointHost: mustRegistry(t, "mirror.svc:5000")},
-		{Source: regexp.MustCompile(`^runtime\.example\.com/local/`), EndpointHost: mustRegistry(t, "runtime-mirror.svc:5000")},
+		{Source: regexp.MustCompile(`^runtime\.example\.com/local/`), EndpointHost: mustRegistry(t, "runtime-mirror.svc:5000"), Insecure: true},
 	})
 
 	type attempt struct {
 		userInput string
 		sources   []string
+		allowHTTP bool
 	}
 
 	tests := []struct {
@@ -90,8 +91,8 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 			resolver: resolver,
 			sources:  []string{registrySource},
 			want: []attempt{
-				{"mirror.svc:5000/main/app@" + digest, []string{registrySource}},
-				{imageRef, []string{registrySource}},
+				{"mirror.svc:5000/main/app@" + digest, []string{registrySource}, false},
+				{imageRef, []string{registrySource}, false},
 			},
 		},
 		{
@@ -100,9 +101,9 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 			localReference: "runtime.example.com/local/app:tag",
 			sources:        []string{containerdSource, registrySource},
 			want: []attempt{
-				{"runtime.example.com/local/app:tag", []string{containerdSource}},
-				{"runtime-mirror.svc:5000/local/app:tag", []string{registrySource}},
-				{"runtime.example.com/local/app:tag", []string{registrySource}},
+				{"runtime.example.com/local/app:tag", []string{containerdSource}, false},
+				{"runtime-mirror.svc:5000/local/app:tag", []string{registrySource}, true},
+				{"runtime.example.com/local/app:tag", []string{registrySource}, false},
 			},
 		},
 		{
@@ -111,9 +112,9 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 			localReference: "runtime.example.com/local/app@" + digest,
 			sources:        []string{containerdSource, registrySource},
 			want: []attempt{
-				{"runtime.example.com/local/app@" + digest, []string{containerdSource}},
-				{"runtime-mirror.svc:5000/local/app@" + digest, []string{registrySource}},
-				{"runtime.example.com/local/app@" + digest, []string{registrySource}},
+				{"runtime.example.com/local/app@" + digest, []string{containerdSource}, false},
+				{"runtime-mirror.svc:5000/local/app@" + digest, []string{registrySource}, true},
+				{"runtime.example.com/local/app@" + digest, []string{registrySource}, false},
 			},
 		},
 		{
@@ -121,19 +122,19 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 			resolver:       resolver,
 			localReference: "quay.io/org/app:tag",
 			sources:        []string{containerdSource, registrySource},
-			want:           []attempt{{"quay.io/org/app:tag", []string{containerdSource, registrySource}}},
+			want:           []attempt{{"quay.io/org/app:tag", []string{containerdSource, registrySource}, false}},
 		},
 		{
 			name:     "no mirrors",
 			resolver: NewMirrorResolver(nil),
 			sources:  []string{registrySource},
-			want:     []attempt{{imageRef, []string{registrySource}}},
+			want:     []attempt{{imageRef, []string{registrySource}, false}},
 		},
 		{
 			name:     "no registry source",
 			resolver: resolver,
 			sources:  []string{containerdSource},
-			want:     []attempt{{imageRef, []string{containerdSource}}},
+			want:     []attempt{{imageRef, []string{containerdSource}, false}},
 		},
 	}
 
@@ -149,15 +150,18 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 			}
 
 			platform := &stereoscopeImage.Platform{OS: "linux", Architecture: "arm64"}
-			registryOptions := &stereoscopeImage.RegistryOptions{}
+			registryOptions := &stereoscopeImage.RegistryOptions{CAFileOrDir: "/etc/ssl/certs"}
 			cfg := syft.DefaultGetSourceConfig().WithRegistryOptions(registryOptions).WithPlatform(platform).WithSources(tt.sources...)
 
 			configs := tt.resolver.sourceConfigs(ImageSBOMConfig{Image: img}, *cfg)
 			got := make([]attempt, 0, len(configs))
 			for _, a := range configs {
 				reference := a.imageConfig.Image.ImageNameReference
-				got = append(got, attempt{reference, a.sourceConfig.Sources})
-				if a.sourceConfig.SourceProviderConfig.RegistryOptions != registryOptions {
+				options := *a.sourceConfig.SourceProviderConfig.RegistryOptions
+				got = append(got, attempt{reference, a.sourceConfig.Sources, options.InsecureUseHTTP})
+
+				options.InsecureUseHTTP = false
+				if !reflect.DeepEqual(options, *registryOptions) {
 					t.Errorf("attempt for %q changed registry options", reference)
 				}
 				if a.sourceConfig.SourceProviderConfig.Platform != platform {

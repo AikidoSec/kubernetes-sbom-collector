@@ -5,6 +5,7 @@ import (
 
 	"aikidoSec.kubernetes-sbom-collector/pkg/image"
 	"aikidoSec.kubernetes-sbom-collector/pkg/models"
+	stereoscopeImage "github.com/anchore/stereoscope/pkg/image"
 	"github.com/anchore/syft/syft"
 )
 
@@ -28,7 +29,7 @@ func (r *MirrorResolver) sourceConfigs(imageCfg ImageSBOMConfig, cfg syft.GetSou
 		return []sourceAttempt{{imageCfg, &cfg}}
 	}
 
-	mirrorRef, ok := r.mirrorReference(imageCfg.Image.ImageNameReference)
+	mirrorRef, mirror, ok := r.mirrorReference(imageCfg.Image.ImageNameReference)
 	if !ok {
 		return []sourceAttempt{{imageCfg, &cfg}}
 	}
@@ -51,6 +52,16 @@ func (r *MirrorResolver) sourceConfigs(imageCfg ImageSBOMConfig, cfg syft.GetSou
 	mirrorSourceCfg := cfg
 	mirrorSourceCfg.SourceProviderConfig = new(*cfg.SourceProviderConfig)
 
+	if mirror.Insecure {
+		var registryOptions stereoscopeImage.RegistryOptions
+		if cfg.SourceProviderConfig.RegistryOptions != nil {
+			registryOptions = *cfg.SourceProviderConfig.RegistryOptions
+		}
+
+		registryOptions.InsecureUseHTTP = true
+		mirrorSourceCfg.WithRegistryOptions(&registryOptions)
+	}
+
 	return append(configs,
 		sourceAttempt{mirrorCfg, &mirrorSourceCfg},
 		sourceAttempt{imageCfg, &cfg},
@@ -58,10 +69,10 @@ func (r *MirrorResolver) sourceConfigs(imageCfg ImageSBOMConfig, cfg syft.GetSou
 }
 
 // mirrorReference replaces the registry host using the first rule that matches the image repository.
-func (r *MirrorResolver) mirrorReference(imageNameReference string) (string, bool) {
+func (r *MirrorResolver) mirrorReference(imageNameReference string) (string, models.RegistryMirror, bool) {
 	img, err := image.ParseImageReference(imageNameReference)
 	if err != nil {
-		return "", false
+		return "", models.RegistryMirror{}, false
 	}
 
 	source := img.Name()
@@ -72,11 +83,11 @@ func (r *MirrorResolver) mirrorReference(imageNameReference string) (string, boo
 
 		img.Registry = mirror.EndpointHost.RegistryStr()
 		if img.Digest != "" {
-			return img.NameWithDigest(), true
+			return img.NameWithDigest(), mirror, true
 		}
 
-		return img.String(), true
+		return img.String(), mirror, true
 	}
 
-	return "", false
+	return "", models.RegistryMirror{}, false
 }
