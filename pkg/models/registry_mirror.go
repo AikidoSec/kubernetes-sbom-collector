@@ -1,13 +1,9 @@
 package models
 
-import (
-	"regexp"
-
-	"github.com/google/go-containerregistry/pkg/name"
-)
+import "regexp"
 
 type RegistryMirror struct {
 	Source       *regexp.Regexp `json:"source"`
-	EndpointHost name.Registry `json:"endpointHost"`
-	Insecure     bool          `json:"insecure"`
+	EndpointHost string         `json:"endpointHost"`
+	Insecure     bool           `json:"insecure"`
 }

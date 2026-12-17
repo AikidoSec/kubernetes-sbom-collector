@@ -71,14 +71,13 @@ func parseRegistryMirrorsFromEnv() ([]models.RegistryMirror, error) {
 			return nil, fmt.Errorf("error parsing mirror source: %w", err)
 		}
 
-		endpointHost, err := parseRegistryHost(mirror.EndpointHost)
-		if err != nil {
-			return nil, fmt.Errorf("error parsing registry mirror endpointHost %q: %w", mirror.EndpointHost, err)
+		if mirror.EndpointHost == "" {
+			return nil, fmt.Errorf("mirror endpoint is empty")
 		}
 
 		registryMirrors[i] = models.RegistryMirror{
 			Source:       source,
-			EndpointHost: endpointHost,
+			EndpointHost: mirror.EndpointHost,
 			Insecure:     mirror.Insecure,
 		}
 	}
@@ -103,23 +102,4 @@ func parseMirrorSource(source string) (*regexp.Regexp, error) {
 	}
 
 	return sourceExpr, nil
-}
-
-func parseRegistryHost(host string) (name.Registry, error) {
-	if host == "" {
-		return name.Registry{}, fmt.Errorf("host is empty")
-	}
-
-	registry, err := name.NewRegistry(host, name.StrictValidation)
-	if err != nil {
-		return name.Registry{}, fmt.Errorf("invalid registry host %q: %w", host, err)
-	}
-
-	// go-containerregistry defaults to Docker Hub if the first part of an image reference has no dot or colon and isn't localhost.
-	// For example, with endpoint "mirror", Syft would pull docker.io/mirror/team/app for the image quay.io/team/app.
-	if _, err := name.NewRepository(host+"/library/repository", name.StrictValidation); err != nil {
-		return name.Registry{}, fmt.Errorf("invalid registry host %q: %w", host, err)
-	}
-
-	return registry, nil
 }

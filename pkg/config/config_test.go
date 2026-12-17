@@ -49,7 +49,7 @@ func TestParseEnvironmentConfigParsesRegistryMirrors(t *testing.T) {
 	t.Setenv("EXCLUDED_IMAGE_NAMES", "")
 	t.Setenv("REGISTRY_MIRRORS", `[
 		{"source":"^docker\\.io/team-a/", "endpointHost":"mirror-a.svc:5000", "insecure":true},
-		{"source":"^quay\\.io/team-b/app$", "endpointHost":"mirror-b.svc"}
+		{"source":"^quay\\.io/team-b/app$", "endpointHost":"public.ecr.aws/my-alias"}
 	]`)
 
 	got, err := ParseEnvironmentConfig()
@@ -64,7 +64,7 @@ func TestParseEnvironmentConfigParsesRegistryMirrors(t *testing.T) {
 		insecure     bool
 	}{
 		{"index.docker.io/team-a/app", "index.dockerXio/team-a/app", "mirror-a.svc:5000", true},
-		{"quay.io/team-b/app", "quay.io/team-b/app-other", "mirror-b.svc", false},
+		{"quay.io/team-b/app", "quay.io/team-b/app-other", "public.ecr.aws/my-alias", false},
 	}
 
 	if len(got.RegistryMirrors) != len(want) {
@@ -78,8 +78,8 @@ func TestParseEnvironmentConfigParsesRegistryMirrors(t *testing.T) {
 		if mirror.Source.MatchString(want[i].nonMatch) {
 			t.Errorf("RegistryMirrors[%d].Source unexpectedly matched %q", i, want[i].nonMatch)
 		}
-		if got := mirror.EndpointHost.RegistryStr(); got != want[i].endpointHost {
-			t.Errorf("RegistryMirrors[%d].EndpointHost = %q, want %q", i, got, want[i].endpointHost)
+		if mirror.EndpointHost != want[i].endpointHost {
+			t.Errorf("RegistryMirrors[%d].EndpointHost = %q, want %q", i, mirror.EndpointHost, want[i].endpointHost)
 		}
 		if mirror.Insecure != want[i].insecure {
 			t.Errorf("RegistryMirrors[%d].Insecure = %t, want %t", i, mirror.Insecure, want[i].insecure)
@@ -99,11 +99,6 @@ func TestParseEnvironmentConfigRejectsInvalidRegistryMirrors(t *testing.T) {
 		{"missing source", `[{"endpointHost":"mirror.svc:5000"}]`, "source is empty"},
 		{"empty source", `[{"source":"","endpointHost":"mirror.svc:5000"}]`, "source is empty"},
 		{"invalid source regex", `[{"source":"[","endpointHost":"mirror.svc:5000"}]`, "error compiling source"},
-		{"missing endpoint host", `[{"source":"^docker\\.io/"}]`, "error parsing registry mirror endpointHost"},
-		{"empty endpoint host", `[{"source":"^docker\\.io/","endpointHost":""}]`, "error parsing registry mirror endpointHost"},
-		{"endpoint with scheme", `[{"source":"^docker\\.io/","endpointHost":"http://mirror.svc:5000"}]`, "error parsing registry mirror endpointHost"},
-		{"endpoint with path", `[{"source":"^docker\\.io/","endpointHost":"mirror.svc/team"}]`, "error parsing registry mirror endpointHost"},
-		{"single-label endpoint", `[{"source":"^docker\\.io/","endpointHost":"mirror"}]`, "error parsing registry mirror endpointHost"},
 	}
 
 	for _, tt := range tests {

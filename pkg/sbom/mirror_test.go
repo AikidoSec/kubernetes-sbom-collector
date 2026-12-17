@@ -9,15 +9,14 @@ import (
 	"aikidoSec.kubernetes-sbom-collector/pkg/models"
 	stereoscopeImage "github.com/anchore/stereoscope/pkg/image"
 	"github.com/anchore/syft/syft"
-	"github.com/google/go-containerregistry/pkg/name"
 )
 
 func TestMirrorReference(t *testing.T) {
 	const digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 	resolver := NewMirrorResolver([]models.RegistryMirror{
-		{Source: regexp.MustCompile(`^registry\.example\.com/main/app$`), EndpointHost: mustRegistry(t, "mirror.svc:5000")},
-		{Source: regexp.MustCompile(`^registry\.example\.com/`), EndpointHost: mustRegistry(t, "other-mirror.svc")},
-		{Source: regexp.MustCompile(`^index\.docker\.io/`), EndpointHost: mustRegistry(t, "hub-mirror.svc")},
+		{Source: regexp.MustCompile(`^registry\.example\.com/main/app$`), EndpointHost: "mirror.svc:5000"},
+		{Source: regexp.MustCompile(`^registry\.example\.com/`), EndpointHost: "other-mirror.svc"},
+		{Source: regexp.MustCompile(`^index\.docker\.io/`), EndpointHost: "public.ecr.aws/my-alias"},
 	})
 
 	tests := []struct {
@@ -39,9 +38,9 @@ func TestMirrorReference(t *testing.T) {
 			wantOK:  true,
 		},
 		{
-			name:    "docker hub short name",
+			name:    "docker hub short name with mirror path prefix",
 			image:   "nginx@" + digest,
-			wantRef: "hub-mirror.svc/library/nginx@" + digest,
+			wantRef: "public.ecr.aws/my-alias/library/nginx@" + digest,
 			wantOK:  true,
 		},
 		{
@@ -69,8 +68,8 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 	const digest = "sha256:0000000000000000000000000000000000000000000000000000000000000000"
 	imageRef := "registry.example.com/main/app@" + digest
 	resolver := NewMirrorResolver([]models.RegistryMirror{
-		{Source: regexp.MustCompile(`^registry\.example\.com/main/`), EndpointHost: mustRegistry(t, "mirror.svc:5000")},
-		{Source: regexp.MustCompile(`^runtime\.example\.com/local/`), EndpointHost: mustRegistry(t, "runtime-mirror.svc:5000"), Insecure: true},
+		{Source: regexp.MustCompile(`^registry\.example\.com/main/`), EndpointHost: "mirror.svc:5000"},
+		{Source: regexp.MustCompile(`^runtime\.example\.com/local/`), EndpointHost: "runtime-mirror.svc:5000", Insecure: true},
 	})
 
 	type attempt struct {
@@ -180,13 +179,4 @@ func TestMirrorResolverSourceConfigs(t *testing.T) {
 			}
 		})
 	}
-}
-
-func mustRegistry(t *testing.T, host string) name.Registry {
-	t.Helper()
-	registry, err := name.NewRegistry(host, name.StrictValidation)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return registry
 }
