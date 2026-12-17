@@ -48,7 +48,7 @@ func TestParseEnvironmentConfigReturnsErrorForInvalidJSON(t *testing.T) {
 func TestParseEnvironmentConfigParsesRegistryMirrors(t *testing.T) {
 	t.Setenv("EXCLUDED_IMAGE_NAMES", "")
 	t.Setenv("REGISTRY_MIRRORS", `[
-		{"source":"^docker\\.io/team-a/", "endpointHost":"mirror-a.svc:5000"},
+		{"source":"^docker\\.io/team-a/", "endpointHost":"mirror-a.svc:5000", "insecure":true},
 		{"source":"^quay\\.io/team-b/app$", "endpointHost":"mirror-b.svc"}
 	]`)
 
@@ -61,9 +61,10 @@ func TestParseEnvironmentConfigParsesRegistryMirrors(t *testing.T) {
 		image        string
 		nonMatch     string
 		endpointHost string
+		insecure     bool
 	}{
-		{"index.docker.io/team-a/app", "index.dockerXio/team-a/app", "mirror-a.svc:5000"},
-		{"quay.io/team-b/app", "quay.io/team-b/app-other", "mirror-b.svc"},
+		{"index.docker.io/team-a/app", "index.dockerXio/team-a/app", "mirror-a.svc:5000", true},
+		{"quay.io/team-b/app", "quay.io/team-b/app-other", "mirror-b.svc", false},
 	}
 
 	if len(got.RegistryMirrors) != len(want) {
@@ -79,6 +80,9 @@ func TestParseEnvironmentConfigParsesRegistryMirrors(t *testing.T) {
 		}
 		if got := mirror.EndpointHost.RegistryStr(); got != want[i].endpointHost {
 			t.Errorf("RegistryMirrors[%d].EndpointHost = %q, want %q", i, got, want[i].endpointHost)
+		}
+		if mirror.Insecure != want[i].insecure {
+			t.Errorf("RegistryMirrors[%d].Insecure = %t, want %t", i, mirror.Insecure, want[i].insecure)
 		}
 	}
 }

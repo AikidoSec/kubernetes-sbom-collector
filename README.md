@@ -117,9 +117,10 @@ export SYFT_CREATE_SBOM_CONFIG_PATH="/path/to/create-sbom-config.yaml"
 
 The `source` regex matches the normalized `registry/repository`, without the tag or digest.
 Set `endpointHost` to the mirror host, with a port if needed.
+Set `insecure` to `true` to allow plain HTTP for that mirror.
 
-For example, `{"source":"^quay\\.io/team/app$","endpointHost":"mirror.example.com"}` matches only `quay.io/team/app`.
-It rewrites `quay.io/team/app:1.2.3` to `mirror.example.com/team/app:1.2.3`, changing only the host.
+For example, `{"source":"^quay\\.io/team/app$","endpointHost":"mirror.svc:5000","insecure":true}` matches only `quay.io/team/app`.
+It rewrites `quay.io/team/app:1.2.3` to `mirror.svc:5000/team/app:1.2.3`, changing only the host.
 
 ## Local Deployment with Minikube
 
