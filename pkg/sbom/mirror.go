@@ -68,7 +68,7 @@ func (r *MirrorResolver) sourceConfigs(imageCfg ImageSBOMConfig, cfg syft.GetSou
 	)
 }
 
-// mirrorReference replaces the registry host using the first rule that matches the image repository.
+// mirrorReference rewrites the registry prefix using the first rule that matches the image repository.
 func (r *MirrorResolver) mirrorReference(imageNameReference string) (string, models.RegistryMirror, bool) {
 	img, err := image.ParseImageReference(imageNameReference)
 	if err != nil {
@@ -81,7 +81,7 @@ func (r *MirrorResolver) mirrorReference(imageNameReference string) (string, mod
 			continue
 		}
 
-		img.Registry = mirror.EndpointHost.RegistryStr()
+		img.Registry = mirror.EndpointHost
 		if img.Digest != "" {
 			return img.NameWithDigest(), mirror, true
 		}
