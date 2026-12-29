@@ -13,8 +13,15 @@ import (
 
 func TestSendErrorIncludesSharedTokenHeaders(t *testing.T) {
 	operator := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/sbom-collector/token" {
-			t.Errorf("unexpected agent request: %s", r.URL.Path)
+		if r.Method == http.MethodPut && r.URL.Path == "/sbom-collector/session-token" {
+			_, _ = w.Write([]byte(`{"token":"session-token"}`))
+			return
+		}
+		if r.Method != http.MethodGet || r.URL.Path != "/sbom-collector/token" {
+			t.Errorf("unexpected agent request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.Header.Get("X-Aikido-Session-Token") != "session-token" {
+			t.Error("missing session token header")
 		}
 		_, _ = w.Write([]byte(`{"token":"rotated-token"}`))
 	}))
