@@ -2,39 +2,51 @@ name: '[Production] Release and push image'
 
 on:
   workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
 
 jobs:
   release:
+    if: github.ref_type == 'tag'
     runs-on: open-source-releaser
     permissions:
-      id-token: write
-      contents: write
-      pull-requests: write
+      contents: read
     outputs:
-      version: ${{ steps.version-set.outputs.version }}
+      version: ${{ steps.release-tag.outputs.version }}
+      commit: ${{ steps.release-tag.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version: '1.27'
+      - name: Validate release tag
+        id: release-tag
+        shell: bash
+        run: |
+          set -euo pipefail
 
-      - name: Run go-semantic-release
-        id: semantic
-        uses: go-semantic-release/action@2e9dc4247a6004f8377781bef4cb9dad273a741f
-        with:
-          force-bump-patch-version: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          tag="$GITHUB_REF_NAME"
 
-      - name: Set Version Output
-        id: version-set
-        if: steps.semantic.outputs.version != ''
-        run: echo "version=${{ steps.semantic.outputs.version }}" >> "$GITHUB_OUTPUT"
+          if [[ ! "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Release tag '$tag' must have the format vX.Y.Z"
+            exit 1
+          fi
+
+          if [[ "$(git cat-file -t "refs/tags/$tag")" != "tag" ]]; then
+            echo "::error::Release tag '$tag' must be an annotated tag"
+            exit 1
+          fi
+
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Release tag '$tag' must point to a commit on main"
+            exit 1
+          fi
+
+          echo "version=$tag" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
   docker:
     runs-on: open-source-releaser
@@ -48,11 +60,9 @@ jobs:
       PROD_AWS_ROLE_ARN: ${{ vars.PROD_AWS_ROLE_ARN }}
       DEV_ECR_REPO: ${{ vars.DEV_ECR_REPO }}
       PROD_ECR_REPO: ${{ vars.PROD_ECR_REPO }}
+      RELEASE_VERSION: ${{ needs.release.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.release.outputs.commit }}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
-        with:
-          persist-credentials: false
-
       - name: Configure AWS credentials (Staging)
         uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
@@ -88,11 +98,28 @@ jobs:
       - name: Promote image to production
         run: |
           crane copy \
-            ${{ env.DEV_ECR_REPO }}:${{ github.sha }} \
-            ${{ env.PROD_ECR_REPO }}:v${{ needs.release.outputs.version }}
+            "$DEV_ECR_REPO:$RELEASE_COMMIT" \
+            "$PROD_ECR_REPO:$RELEASE_VERSION"
 
       - name: Promote FIPS image to production
         run: |
           crane copy \
-            public.ecr.aws/aikido-security-staging/kubernetes-sbom-collector-fips:${{ github.sha }} \
-            public.ecr.aws/aikido-cloud/kubernetes-sbom-collector-fips:v${{ needs.release.outputs.version }}
+            "public.ecr.aws/aikido-security-staging/kubernetes-sbom-collector-fips:$RELEASE_COMMIT" \
+            "public.ecr.aws/aikido-cloud/kubernetes-sbom-collector-fips:$RELEASE_VERSION"
+
+  publish-release:
+    runs-on: open-source-releaser
+    needs:
+      - release
+      - docker
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - name: Publish GitHub release for existing tag
+        run: |
+          if ! gh release view "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release create "$RELEASE_VERSION" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          fi

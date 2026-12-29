@@ -25,6 +25,19 @@ The collector operates as a sidecar component of the [kubernetes agent](https://
 - **Automated SBOM generation**: Collects SBOM data for discovered images
 - **Flexible output**: Sends SBOM data to configured destinations
 
+## Releases
+
+Production releases require a manually created annotated `vX.Y.Z` tag pointing to a commit on `main`. After its staging image builds finish, create and push the tag:
+
+```bash
+git tag -a v1.2.3 <commit-on-main> -m "Release v1.2.3"
+git push origin v1.2.3
+```
+
+The production workflow validates the tag, promotes the existing standard and FIPS images for that commit, and publishes a GitHub release with generated notes. It does not create Git tags. Manual workflow dispatch must target an existing release tag, not a branch.
+
+Release tags are immutable. Fixes are released under a new version.
+
 ## Image Source Resolution
 
 By default, the collector runs as a DaemonSet and watches Pods on the same node. When a mirror rule matches and the `registry` source is enabled,
