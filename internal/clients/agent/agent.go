@@ -13,6 +13,8 @@ import (
 	"aikidoSec.kubernetes-sbom-collector/pkg/models"
 )
 
+const sessionTokenHeader = "X-Aikido-Session-Token"
+
 type Client struct {
 	client     *http.Client
 	logger     *slog.Logger
@@ -48,48 +50,99 @@ func (c *Client) validateHost() error {
 	return nil
 }
 
-func (c *Client) GetCollectorConfig(ctx context.Context) (models.CollectorConfig, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/sbom-collector/config", c.host), nil)
-	if err != nil {
-		return models.CollectorConfig{}, err
+func (c *Client) closeBody(res *http.Response) {
+	if err := res.Body.Close(); err != nil {
+		c.logger.Warn("error closing response body", "error", err)
 	}
+}
 
-	req.Header.Add("Content-Type", "application/json")
-
-	res, err := c.client.Do(req)
-	if err != nil {
-		c.logger.Warn("error making request to get collector config", "error", err)
-		// Kubernetes agent might take some time to be ready, so we retry on error
-		time.Sleep(c.retryDelay)
-		return c.GetCollectorConfig(ctx)
-	}
-	defer func() {
-		if err := res.Body.Close(); err != nil {
-			c.logger.Warn("error closing response body", "error", err)
+func (c *Client) createSessionToken(ctx context.Context) (models.SessionToken, error) {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPut, fmt.Sprintf("%s/sbom-collector/session-token", c.host), nil)
+		if err != nil {
+			return models.SessionToken{}, err
 		}
-	}()
 
-	if res.StatusCode != http.StatusOK {
-		c.logger.Warn("unexpected status getting collector config", "status", res.Status)
-		time.Sleep(c.retryDelay)
-		return c.GetCollectorConfig(ctx)
+		res, err := c.client.Do(req)
+		if err != nil {
+			return models.SessionToken{}, err
+		}
+
+		if res.StatusCode != http.StatusOK {
+			c.closeBody(res)
+			c.logger.Warn("unexpected status creating session token", "status", res.Status)
+			time.Sleep(c.retryDelay)
+			continue
+		}
+
+		var response models.SessionToken
+		err = json.NewDecoder(res.Body).Decode(&response)
+		c.closeBody(res)
+		if err != nil {
+			return models.SessionToken{}, err
+		}
+
+		return response, nil
 	}
+}
 
-	var response models.CollectorConfig
-	if err := json.NewDecoder(res.Body).Decode(&response); err != nil {
-		return models.CollectorConfig{}, err
+func (c *Client) GetCollectorConfig(ctx context.Context) (models.CollectorConfig, error) {
+	for {
+		sessionToken, err := c.createSessionToken(ctx)
+		if err != nil {
+			c.logger.Warn("error creating session token to get collector config", "error", err)
+			// Kubernetes agent might take some time to be ready, so we retry on error
+			time.Sleep(c.retryDelay)
+			continue
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/sbom-collector/config", c.host), nil)
+		if err != nil {
+			return models.CollectorConfig{}, err
+		}
+
+		req.Header.Add("Content-Type", "application/json")
+		req.Header.Set(sessionTokenHeader, sessionToken.Token)
+
+		res, err := c.client.Do(req)
+		if err != nil {
+			c.logger.Warn("error making request to get collector config", "error", err)
+			// Kubernetes agent might take some time to be ready, so we retry on error
+			time.Sleep(c.retryDelay)
+			continue
+		}
+
+		if res.StatusCode != http.StatusOK {
+			c.closeBody(res)
+			c.logger.Warn("unexpected status getting collector config", "status", res.Status)
+			time.Sleep(c.retryDelay)
+			continue
+		}
+
+		var response models.CollectorConfig
+		err = json.NewDecoder(res.Body).Decode(&response)
+		c.closeBody(res)
+		if err != nil {
+			return models.CollectorConfig{}, err
+		}
+
+		return response, nil
 	}
-
-	return response, nil
 }
 
 func (c *Client) GetAPIToken(ctx context.Context) (models.APIToken, error) {
+	sessionToken, err := c.createSessionToken(ctx)
+	if err != nil {
+		return models.APIToken{}, err
+	}
+
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s/sbom-collector/token", c.host), nil)
 	if err != nil {
 		return models.APIToken{}, err
 	}
 
 	req.Header.Add("Content-Type", "application/json")
+	req.Header.Set(sessionTokenHeader, sessionToken.Token)
 
 	res, err := c.client.Do(req)
 	if err != nil {
